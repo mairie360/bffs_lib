@@ -33,7 +33,7 @@ uuid = { version = "1", features = ["v4"] }
 [dev-dependencies]
 actix-rt = "2"
 ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }
-serial_test = "3"
+serial_test = "4"
 temp-env = "0.3"
 wiremock = "0.6"
 
