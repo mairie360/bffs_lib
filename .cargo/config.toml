@@ -1,0 +1,9 @@
+[alias]
+# Lint gate of the CI (`lint` job of mairie360/CICD back-lib-cicd.yml): clippy, warnings denied.
+lint_check = "clippy --all-targets --all-features -- -D warnings"
+
+# Formats the code.
+lint_fix = "fmt --all"
+
+# Same check as the CI lint.
+check_code = "clippy --all-targets --all-features -- -D warnings"
