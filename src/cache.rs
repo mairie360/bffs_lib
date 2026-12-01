@@ -65,7 +65,7 @@ impl<V: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> MemoryC
     }
 
     /// Stores `value` under `key`.
-    pub fn set(&self, key: &str, value: V) {
+    pub fn insert(&self, key: &str, value: V) {
         let mut inner = self.lock();
         Self::store(&mut inner, key, value, self.ttl, self.max_entries);
     }
@@ -208,9 +208,9 @@ mod tests {
     #[actix_rt::test]
     async fn invalidates_and_bounds() {
         let cache: MemoryCache<u32, ()> = MemoryCache::new(Duration::from_secs(60), 2);
-        cache.set("user:1:a", 1);
-        cache.set("user:1:b", 2);
-        cache.set("user:2:a", 3);
+        cache.insert("user:1:a", 1);
+        cache.insert("user:1:b", 2);
+        cache.insert("user:2:a", 3);
         assert_eq!(cache.len(), 2);
         assert_eq!(cache.get("user:1:a"), None);
         cache.delete("user:1", true);
