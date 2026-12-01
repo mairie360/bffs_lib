@@ -120,7 +120,7 @@ impl TextField {
 }
 
 /// The JSON body of a request, read like Express' `express.json()`: `None` (Express' `undefined`) when the content
-/// type is not JSON, `{}` for an empty body, 413 past [`JSON_BODY_LIMIT`], 400 when it does not parse or is not an
+/// type is not JSON, `{}` for an empty body (a body of whitespace only is a 400, like Express), 413 past [`JSON_BODY_LIMIT`], 400 when it does not parse or is not an
 /// object or an array (strict mode).
 ///
 /// # Errors
@@ -142,7 +142,7 @@ pub fn json_body(req: &HttpRequest, body: &[u8]) -> Result<Option<serde_json::Va
     if body.len() > JSON_BODY_LIMIT {
         return Err(HttpError::new(413));
     }
-    if body.iter().all(u8::is_ascii_whitespace) {
+    if body.is_empty() {
         return Ok(Some(serde_json::Value::Object(serde_json::Map::new())));
     }
     match serde_json::from_slice::<serde_json::Value>(body) {
@@ -226,5 +226,17 @@ mod tests {
         assert_eq!(RequestLocation::Headers.as_str(), "headers");
         assert_eq!(RequestLocation::Params.as_str(), "params");
         assert_eq!(RequestLocation::Query.as_str(), "query");
+    }
+
+    #[test]
+    fn mair_1236_whitespace_only_json_body_is_a_400_like_express() {
+        let json = TestRequest::default()
+            .insert_header(("content-type", "application/json"))
+            .to_http_request();
+        assert_eq!(json_body(&json, b" \n").unwrap_err().status, 400);
+        assert_eq!(
+            json_body(&json, b" {} \n").unwrap(),
+            Some(serde_json::json!({}))
+        );
     }
 }

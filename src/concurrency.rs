@@ -4,12 +4,13 @@
 use std::future::Future;
 
 use futures_util::stream::{self, StreamExt, TryStreamExt};
+use futures_util::TryFutureExt;
 
 /// Default number of calls in flight.
 pub const DEFAULT_CONCURRENCY: usize = 5;
 
 /// `try_join_all` over `items` with at most `limit` calls of `task` in flight; results keep the order of `items`. The
-/// first failure ends the call.
+/// first failure to happen ends the call, without waiting for the calls still running (they are dropped).
 ///
 /// # Errors
 /// The first failure of `task`.
@@ -22,11 +23,15 @@ where
     F: FnMut(T) -> Fut,
     Fut: Future<Output = Result<R, E>>,
 {
-    stream::iter(items)
-        .map(task)
-        .buffered(limit.max(1))
+    let mut task = task;
+    // Completion order, so the first failure ends the call at once even while earlier items are still running.
+    let mut indexed: Vec<(usize, R)> = stream::iter(items.into_iter().enumerate())
+        .map(|(index, item)| task(item).map_ok(move |result| (index, result)))
+        .buffer_unordered(limit.max(1))
         .try_collect()
-        .await
+        .await?;
+    indexed.sort_unstable_by_key(|(index, _)| *index);
+    Ok(indexed.into_iter().map(|(_, result)| result).collect())
 }
 
 /// Reading of an offset-paginated list.
@@ -137,5 +142,23 @@ mod tests {
         })
         .await;
         assert_eq!(single.unwrap().len(), 1);
+    }
+
+    #[actix_rt::test]
+    async fn mair_1236_first_failure_ends_the_call_without_waiting_for_earlier_items() {
+        let failed: Result<Result<Vec<u8>, &str>, _> = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            map_with_concurrency(vec![0, 1], 2, |item| async move {
+                if item == 0 {
+                    std::future::pending::<()>().await;
+                }
+                Err("boom")
+            }),
+        )
+        .await;
+        assert_eq!(
+            failed.expect("the failure ends the call").unwrap_err(),
+            "boom"
+        );
     }
 }

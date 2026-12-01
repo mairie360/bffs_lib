@@ -42,7 +42,11 @@ pub fn authorization(headers: &HeaderMap) -> Result<String, HttpError> {
 #[must_use]
 pub fn unverified_subject(token_or_header: &str) -> Option<i64> {
     let token = token_or_header.trim();
-    let token = if token.len() > 7 && token[..6].eq_ignore_ascii_case("bearer") {
+    let token = if token.len() > 7
+        && token
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("bearer"))
+    {
         token[6..].trim_start()
     } else {
         token
@@ -169,5 +173,11 @@ mod tests {
             parse_trust_proxy(Some("loopback")),
             TrustProxy::List("loopback".into())
         );
+    }
+
+    #[test]
+    fn mair_1236_unverified_subject_does_not_panic_on_non_ascii_input() {
+        assert_eq!(unverified_subject("aéééé.x"), None);
+        assert_eq!(unverified_subject("béarer x.y.z"), None);
     }
 }

@@ -36,7 +36,11 @@ pub struct SearchItem {
     pub kind: SearchKind,
     pub id: i64,
     pub title: String,
+    /// Required, `null` allowed: an item without the key is out of contract.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub excerpt: Option<String>,
+    /// The project of a task; `null` otherwise. Required, like `excerpt`.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<i64>,
     pub updated_at: String,
 }
@@ -80,6 +84,31 @@ const fn is_control(c: char) -> bool {
     code <= 0x1f || (code >= 0x7f && code <= 0x9f)
 }
 
+/// A query value read like JavaScript's `Number(text)` (the former `z.coerce.number()`): decimal, exponent and the
+/// unsigned `0x`, `0o` and `0b` forms. `None` for a blank text (`Number("")` is 0, refused anyway) or a non-number.
+fn js_number(raw: &str) -> Option<f64> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if text
+            .get(..2)
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        {
+            let digits = &text[2..];
+            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                return None;
+            }
+            #[allow(clippy::cast_precision_loss)]
+            return Some(
+                u128::from_str_radix(digits, radix).map_or(f64::INFINITY, |value| value as f64),
+            );
+        }
+    }
+    text.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
 /// Validates the raw `q` and `limit` with the APIs' rules (400 naming the field).
 ///
 /// # Errors
@@ -115,10 +144,8 @@ pub fn parse_search_query(
     let limit = match limit {
         None => None,
         Some(raw) => {
-            let parsed = raw.trim().parse::<f64>().ok().filter(|value| {
-                !raw.trim().is_empty()
-                    && value.fract() == 0.0
-                    && (1.0..=f64::from(SEARCH_MAX_LIMIT)).contains(value)
+            let parsed = js_number(raw).filter(|value| {
+                value.fract() == 0.0 && (1.0..=f64::from(SEARCH_MAX_LIMIT)).contains(value)
             });
             if parsed.is_none() {
                 issues.push(ValidationIssue::new(
@@ -234,6 +261,42 @@ mod tests {
             "Must not contain control characters"
         );
         assert!(parse_search_query(Some("ab"), Some("2.5")).is_err());
+    }
+
+    #[test]
+    fn mair_1236_limit_accepts_the_numeric_forms_of_javascript_number() {
+        let limit = |raw: &str| parse_search_query(Some("ab"), Some(raw)).map(|query| query.limit);
+        assert_eq!(limit("0x10").unwrap(), Some(16));
+        assert_eq!(limit("0X0a").unwrap(), Some(10));
+        assert_eq!(limit("0b101").unwrap(), Some(5));
+        assert_eq!(limit("0o7").unwrap(), Some(7));
+        assert_eq!(limit(" 1e1 ").unwrap(), Some(10));
+        assert_eq!(limit("+5").unwrap(), Some(5));
+        assert_eq!(limit("5.0").unwrap(), Some(5));
+        for refused in [
+            "-0x10", "0x", "0x+1", "0x15", "0x1_0", "", " ", "inf", "NaN", "0x1.8", "1_0",
+        ] {
+            assert_eq!(
+                limit(refused).unwrap_err().details[0].message,
+                "Must be an integer between 1 and 20",
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mair_1236_search_items_require_excerpt_and_parent_id() {
+        let item = serde_json::json!({"kind": "task", "id": 3, "title": "T", "excerpt": null, "parent_id": null, "updated_at": "x"});
+        let parsed: SearchItem = serde_json::from_value(item.clone()).unwrap();
+        assert_eq!((parsed.excerpt, parsed.parent_id), (None, None));
+        for key in ["excerpt", "parent_id"] {
+            let mut missing = item.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(
+                serde_json::from_value::<SearchItem>(missing).is_err(),
+                "{key}"
+            );
+        }
     }
 
     #[actix_rt::test]

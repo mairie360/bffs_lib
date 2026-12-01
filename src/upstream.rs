@@ -30,6 +30,8 @@ pub const UPSTREAM_TIMEOUT_MS: u64 = 10_000;
 static CLIENT: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
         .pool_idle_timeout(Duration::from_secs(30))
+        // No `Referer` on a followed redirect: it would hand the original query (a search term) to the next origin.
+        .referer(false)
         .build()
         .expect("HTTP client")
 });
@@ -123,17 +125,24 @@ impl UpstreamError {
     }
 }
 
-/// `Retry-After` in whole seconds (rounded up, at least 0): delay-seconds or an HTTP date.
+/// `Retry-After` in whole seconds (rounded up, at least 0): delay-seconds (saturated past `u64::MAX`) or an HTTP date
+/// in any of its three forms (IMF-fixdate, RFC 850, asctime).
 #[must_use]
 pub fn parse_retry_after(raw: &str, now: chrono::DateTime<chrono::Utc>) -> Option<u64> {
     let value = raw.trim();
     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
-        return value.parse().ok();
+        // Only digits: an overflow is a delay beyond any cap, not a missing header.
+        return Some(value.parse().unwrap_or(u64::MAX));
     }
-    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
-    let millis = (date.with_timezone(&chrono::Utc) - now)
-        .num_milliseconds()
-        .max(0);
+    let date = chrono::DateTime::parse_from_rfc2822(value)
+        .map(|date| date.with_timezone(&chrono::Utc))
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(value, "%A, %d-%b-%y %H:%M:%S GMT")
+                .or_else(|_| chrono::NaiveDateTime::parse_from_str(value, "%a %b %e %H:%M:%S %Y"))
+                .map(|naive| naive.and_utc())
+        })
+        .ok()?;
+    let millis = (date - now).num_milliseconds().max(0);
     u64::try_from((millis + 999) / 1000).ok()
 }
 
@@ -503,7 +512,7 @@ impl UpstreamCall {
         self.map(|builder| builder.timeout(timeout))
     }
 
-    /// Sends the call; an error status is an `UpstreamError::Status`.
+    /// Sends the call; a final status outside 2xx is an `UpstreamError::Status` (a 3xx maps to 502).
     ///
     /// # Errors
     /// See [`UpstreamError`].
@@ -517,7 +526,8 @@ impl UpstreamCall {
                 reason: error_chain(&error),
             })?;
         let status = response.status().as_u16();
-        if status >= 400 {
+        // Any final answer outside 2xx (a redirect not followed included) is a failure, like axios' default.
+        if !response.status().is_success() {
             let retry_after = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
@@ -813,5 +823,84 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(unconfigured, UpstreamError::Http(ref error) if error.status == 503));
+    }
+
+    #[test]
+    fn mair_1236_parses_every_http_date_form_and_saturates_overflowing_delays() {
+        let now = chrono::DateTime::parse_from_rfc3339("1994-11-06T08:49:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        assert_eq!(
+            parse_retry_after("Sun, 06 Nov 1994 08:49:37 GMT", now),
+            Some(37)
+        );
+        assert_eq!(
+            parse_retry_after("Sunday, 06-Nov-94 08:49:37 GMT", now),
+            Some(37)
+        );
+        assert_eq!(parse_retry_after("Sun Nov  6 08:49:37 1994", now), Some(37));
+        assert_eq!(
+            parse_retry_after("99999999999999999999999999", now),
+            Some(u64::MAX)
+        );
+    }
+
+    #[actix_rt::test]
+    async fn mair_1236_an_overflowing_retry_after_is_answered_at_once() {
+        let mut attempts = 0;
+        let result: Result<u8, _> = with_rate_limit_retry(
+            || {
+                attempts += 1;
+                async { Err(status(429, Some("99999999999999999999999999"))) }
+            },
+            RetryOptions::default(),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().status(), Some(429));
+        assert_eq!(attempts, 1);
+    }
+
+    #[actix_rt::test]
+    #[serial]
+    async fn mair_1236_a_final_redirect_is_a_failure_and_no_referer_is_sent() {
+        let server = MockServer::start().await;
+        Mock::given(path("/moved"))
+            .respond_with(ResponseTemplate::new(302))
+            .mount(&server)
+            .await;
+        Mock::given(path("/from"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{}/to", server.uri())),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/to"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        std::env::set_var("REDIRECT_API_URL", server.uri());
+        let api = without_session("REDIRECT_API");
+
+        let moved = api.get("/moved").send_empty().await.unwrap_err();
+        assert_eq!(moved.status(), None);
+        assert_eq!(map_upstream_error(&moved, &[]).status, 502);
+        let probe = crate::check_apis::check_apis(vec![crate::check_apis::health_probe(
+            "redirect_api",
+            "REDIRECT_API",
+            "/moved",
+            Duration::from_secs(1),
+        )])
+        .await;
+        assert_eq!(probe.status(), 502);
+
+        api.get("/from?q=secret").send_empty().await.unwrap();
+        let requests = server.received_requests().await.unwrap();
+        let followed = requests
+            .iter()
+            .find(|request| request.url.path() == "/to")
+            .expect("redirect followed");
+        assert!(followed.headers.get("referer").is_none());
+        std::env::remove_var("REDIRECT_API_URL");
     }
 }

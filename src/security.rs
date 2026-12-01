@@ -146,8 +146,20 @@ pub struct RateLimiter {
     window: Duration,
     limit: u32,
     enabled: bool,
-    counters: Mutex<HashMap<String, (Instant, u32)>>,
+    counters: Mutex<Counters>,
 }
+
+/// Counters per key, with the last time the expired ones were dropped.
+#[derive(Debug)]
+struct Counters {
+    windows: HashMap<String, (Instant, u32)>,
+    last_prune: Instant,
+}
+
+/// Number of keys from which expired windows are dropped.
+const PRUNE_FROM_KEYS: usize = 10_000;
+/// Shortest time between two prunes: with many live keys, a prune on every request would scan them all under the lock.
+const PRUNE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Options of a [`RateLimiter`], read from `<prefix>_ENABLED`, `<prefix>_WINDOW_MS` and `<prefix>_MAX` when not given.
 #[derive(Debug, Clone, Default)]
@@ -184,7 +196,10 @@ impl RateLimiter {
             window: Duration::from_millis(window_ms),
             limit,
             enabled,
-            counters: Mutex::new(HashMap::new()),
+            counters: Mutex::new(Counters {
+                windows: HashMap::new(),
+                last_prune: Instant::now(),
+            }),
         }
     }
 
@@ -201,10 +216,15 @@ impl RateLimiter {
             .counters
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if counters.len() > 10_000 {
-            counters.retain(|_, (start, _)| now.duration_since(*start) < self.window);
+        if counters.windows.len() > PRUNE_FROM_KEYS
+            && now.duration_since(counters.last_prune) >= PRUNE_INTERVAL
+        {
+            counters
+                .windows
+                .retain(|_, (start, _)| now.duration_since(*start) < self.window);
+            counters.last_prune = now;
         }
-        let entry = counters.entry(key.to_owned()).or_insert((now, 0));
+        let entry = counters.windows.entry(key.to_owned()).or_insert((now, 0));
         if now.duration_since(entry.0) >= self.window {
             *entry = (now, 0);
         }
@@ -315,5 +335,34 @@ mod tests {
             HeaderValue::from_static("Bearer abc"),
         );
         assert_eq!(session_key(&headers).len(), 64);
+    }
+
+    #[test]
+    fn mair_1236_prunes_expired_windows_at_most_once_per_interval() {
+        let limiter = RateLimiter::new(&RateLimiterOptions {
+            env_prefix: Some("TEST_LIMIT".into()),
+            window_ms: Some(200),
+            limit: Some(5),
+            enabled: Some(true),
+        });
+        let keys = |limiter: &RateLimiter| limiter.counters.lock().unwrap().windows.len();
+        for key in 0..=PRUNE_FROM_KEYS {
+            limiter.check(&key.to_string()).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        // Expired, but the last prune is too recent: nothing is scanned.
+        limiter.check("late").unwrap();
+        assert_eq!(keys(&limiter), PRUNE_FROM_KEYS + 2);
+        {
+            let mut counters = limiter.counters.lock().unwrap();
+            counters.last_prune = counters.last_prune.checked_sub(PRUNE_INTERVAL).unwrap();
+        }
+        limiter.check("later").unwrap();
+        assert_eq!(keys(&limiter), 2);
+        // The live counters are untouched by the prune.
+        for _ in 0..4 {
+            limiter.check("later").unwrap();
+        }
+        assert_eq!(limiter.check("later").unwrap_err().status, 429);
     }
 }

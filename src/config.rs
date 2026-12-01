@@ -22,11 +22,12 @@ pub fn base_url(service: &str) -> Result<String, HttpError> {
             format!("The {service} service is not configured."),
         ));
     }
-    let with_scheme = if configured.len() >= 7
-        && (configured[..7].eq_ignore_ascii_case("http://")
-            || configured
-                .get(..8)
-                .is_some_and(|s| s.eq_ignore_ascii_case("https://")))
+    let with_scheme = if configured
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+        || configured
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
     {
         configured.to_owned()
     } else {
@@ -140,6 +141,22 @@ mod tests {
             [("CORE_API_URL", Some("core")), ("CORE_API_PORT", None)],
             || {
                 assert!(assert_configured(&["CORE_API"]).is_ok());
+            },
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn mair_1236_non_ascii_url_without_scheme_does_not_panic() {
+        temp_env::with_vars(
+            [
+                ("IDN_API_URL", Some("münché.example")),
+                ("IDN_API_PORT", None::<&str>),
+            ],
+            || {
+                let url = base_url("IDN_API").unwrap();
+                assert!(url.starts_with("http://xn--"), "{url}");
+                assert!(assert_configured(&["IDN_API"]).is_ok());
             },
         );
     }

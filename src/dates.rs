@@ -50,8 +50,10 @@ fn offset_at(epoch_seconds: i64, tz: Tz) -> i64 {
     )
 }
 
-/// UTC instant (`YYYY-MM-DDTHH:MM:SSZ`) of a wall-clock `date` (`YYYY-MM-DD`) and `time` (`HH:MM[:SS]`) in `tz`. A
-/// time skipped by a DST jump resolves to the instant after the jump; a repeated time to its second occurrence.
+/// UTC instant (`YYYY-MM-DDTHH:MM:SSZ`) of a wall-clock `date` (`YYYY-MM-DD`) and `time` (`HH:MM[:SS]`) in `tz`: the
+/// offset at the wall clock read as UTC, corrected once with the offset at that guess, like the former TypeScript
+/// helper. In Europe/Paris (and any zone ahead of UTC) a time skipped by a DST jump resolves to the instant after the
+/// jump and a repeated time to its second occurrence; zones behind UTC (America/...) resolve those times differently.
 #[must_use]
 pub fn wall_clock_to_utc(date: &str, time: &str, tz: Tz) -> Option<String> {
     let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
