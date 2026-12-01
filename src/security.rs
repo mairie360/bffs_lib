@@ -350,7 +350,9 @@ mod tests {
             limiter.check(&key.to_string()).unwrap();
         }
         std::thread::sleep(Duration::from_millis(250));
-        // Expired, but the last prune is too recent: nothing is scanned.
+        // Expired, but the last prune is too recent: nothing is scanned (set here, so the test does not depend on how
+        // long the inserts took).
+        limiter.counters.lock().unwrap().last_prune = Instant::now();
         limiter.check("late").unwrap();
         assert_eq!(keys(&limiter), PRUNE_FROM_KEYS + 2);
         {

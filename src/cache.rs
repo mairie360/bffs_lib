@@ -64,9 +64,11 @@ impl<V: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> MemoryC
         None
     }
 
-    /// Stores `value` under `key`.
+    /// Stores `value` under `key`. A load of `key` still in flight answers its callers but does not overwrite it.
     pub fn insert(&self, key: &str, value: V) {
         let mut inner = self.lock();
+        inner.generation += 1;
+        inner.loading.remove(key);
         Self::store(&mut inner, key, value, self.ttl, self.max_entries);
     }
 
@@ -218,5 +220,31 @@ mod tests {
         cache.clear();
         assert!(cache.is_empty());
         assert_eq!(caller_key(2, &["directory", "3"]), "user:2:directory:3");
+    }
+
+    #[tokio::test]
+    async fn mair_1236_an_insert_is_not_overwritten_by_an_older_load() {
+        let cache = Arc::new(MemoryCache::<u32, ()>::new(Duration::from_secs(60), 10));
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let loading = {
+            let cache = Arc::clone(&cache);
+            tokio::spawn(async move {
+                cache
+                    .get_or_load("k", || async move {
+                        wait.await.ok();
+                        Ok(1)
+                    })
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        cache.insert("k", 2);
+        release.send(()).unwrap();
+        assert_eq!(
+            loading.await.unwrap(),
+            Ok(1),
+            "the load still answers its caller"
+        );
+        assert_eq!(cache.get("k"), Some(2));
     }
 }
