@@ -1,0 +1,19 @@
+# Advisories ignored on purpose. Every entry says which code path would reach the crate and when it was last
+# triaged; drop it as soon as a fixed version is reachable. Keep it in line with .cargo/deny.toml.
+[advisories]
+ignore = [
+    # h2 0.3 (via actix-http 3), unbounded empty DATA frames: HTTP/2 denial of service, fixed in h2 >= 0.4.16, which
+    # actix-http 3 cannot use. Same entry as the Rust APIs. Drop it once actix-http moves to h2 0.4.
+    # Triaged 2026-12-01. Review by 2027-03-01.
+    "RUSTSEC-2026-0258",
+    # chrono and chrono-tz are unmaintained (informational, no vulnerability): they hold the Europe/Paris date
+    # helpers. Drop them once a maintained release exists or the helpers move to another time-zone crate.
+    # Triaged 2026-12-01. Review by 2027-03-01.
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2026-0555",
+    # cookie < 0.18.3 (private cookie nonces after fork), pinned by actix-web 4. Only `PrivateJar::add` is affected,
+    # behind cookie's `private` feature (actix-web `secure-cookies`), not enabled here: the function is not compiled
+    # and the BFFs set no cookie. Same entry as the Rust APIs. Drop it once actix-web moves to cookie >= 0.18.3.
+    # Triaged 2026-12-01. Review by 2027-03-01.
+    "RUSTSEC-2026-0594",
+]

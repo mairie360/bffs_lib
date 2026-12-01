@@ -1,6 +1,5 @@
-node_modules/
-dist/
-coverage/
+target/
+codecov.json
 .env
 *.log
 .idea/

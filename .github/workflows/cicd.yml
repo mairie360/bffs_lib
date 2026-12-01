@@ -1,19 +1,25 @@
 name: BFFs lib CICD
 
+# The Rust crate `mairie360_bffs_lib`: same reusable workflow as mairie360_api_lib. Pull requests run the
+# audit, lint, build and tests; a push to `main` also publishes the release to crates.io.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
   CICD:
-    uses: mairie360/CICD/.github/workflows/bffs-lib-cicd.yml@v5.14.3
+    uses: mairie360/CICD/.github/workflows/back-lib-cicd.yml@v5.16.1
     with:
-      cicd_version: v5.14.3
+      cicd_version: v5.16.1
+    # Only the secrets the reusable workflow declares, never every secret of the caller.
     secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+      RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+      RELEASE_APP_PK: ${{ secrets.RELEASE_APP_PK }}
