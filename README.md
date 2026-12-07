@@ -73,7 +73,7 @@ let me: Me = call_upstream("CORE_API", CallOptions::declared(&[404]).with_retry(
 - `check_apis`: `GET /check_apis` (200 / 502, `Connected` / `Unreachable`)
 - `global_search`: the header's search over the five business APIs
 - `dates`: Europe/Paris days and wall clock <-> UTC (DST included)
-- `roles`: `canonical_role`, `has_role`, `is_admin_role`, `is_manager_role`
+- `roles`: `canonical_role`, `has_role`, `is_admin_role` (exact system role `Admin` only), `profile_is_admin` (Core's `is_admin` flag, the administrator decision), `is_manager_role`
 - `concurrency`: `map_with_concurrency`, `read_offset_pages`
 - `cache`: `MemoryCache`, `caller_key`
 - `describe_error`: masked descriptions of errors for the logs
