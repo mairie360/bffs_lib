@@ -1,6 +1,7 @@
 //! Security headers identical in every BFF, the JSON envelope on every framework error, and an in-memory rate limiter.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -136,7 +137,15 @@ pub async fn error_envelope(
 #[must_use]
 pub fn session_key(headers: &HeaderMap) -> String {
     bearer_token(headers)
-        .map(|token| format!("{:x}", Sha256::digest(token.as_bytes())))
+        .map(|token| {
+            Sha256::digest(token.as_bytes()).iter().fold(
+                String::with_capacity(64),
+                |mut hex, byte| {
+                    let _ = write!(hex, "{byte:02x}");
+                    hex
+                },
+            )
+        })
         .unwrap_or_default()
 }
 
@@ -243,6 +252,20 @@ impl RateLimiter {
 mod tests {
     use super::*;
     use actix_web::{middleware::from_fn, test as atest, web, App, HttpResponse};
+
+    /// The sha2 0.11 digest no longer formats itself as hex: the key must stay the same across replicas and versions.
+    #[test]
+    fn renovate_sha2_bump_keeps_the_session_key_in_lowercase_hex() {
+        let request = atest::TestRequest::default()
+            .insert_header((header::AUTHORIZATION, "Bearer abc"))
+            .to_http_request();
+
+        assert_eq!(
+            session_key(request.headers()),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(session_key(&HeaderMap::new()), "");
+    }
 
     #[actix_rt::test]
     async fn sets_the_headers_and_the_envelope() {
