@@ -10,6 +10,9 @@ on:
 
 permissions:
   contents: write
+  # mairie360/CICD back-lib-cicd.yml >= v5.18.2 declares `packages: read`; a called workflow
+  # cannot request more than its caller grants (startup failure otherwise).
+  packages: read
 
 jobs:
   CICD:
