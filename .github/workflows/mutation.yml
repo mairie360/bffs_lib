@@ -1,0 +1,25 @@
+name: Mutation testing
+
+# Weekly mutation run (Thursday, 03:00 UTC) and on demand. It gates nothing: `test-audit` reads
+# the `mutation-summary` artifact of the latest run.
+on:
+  schedule:
+    - cron: "0 3 * * 4"
+  workflow_dispatch:
+  # TEMPORARY-TRIGGER (removed before merge): runs the workflow from this branch.
+  push:
+    branches: [mair-1474-mutation-testing]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  mutation:
+    uses: mairie360/CICD/.github/workflows/mutation_cicd.yml@mair-1474-mutation-testing
+    with:
+      cicd_version: mair-1474-mutation-testing
+      stack: node
+      # jest's own coverage thresholds would fail a run that only executes the tests covering a mutant.
+      node_suites: '[{"name":"jest","testRunner":"jest","layer":"auto","config":{"jest":{"config":{"collectCoverage":false}}}}]'
+      node_ti_pattern: "integration"
