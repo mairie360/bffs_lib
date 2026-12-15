@@ -10,10 +10,13 @@ on:
 
 permissions:
   contents: write
+  # mairie360/CICD back-lib-cicd.yml >= v5.18.2 declares `packages: read`; a called workflow
+  # cannot request more than its caller grants (startup failure otherwise).
+  packages: read
 
 jobs:
   CICD:
-    uses: mairie360/CICD/.github/workflows/back-lib-cicd.yml@v5.18.0
+    uses: mairie360/CICD/.github/workflows/back-lib-cicd.yml@v6.1.0
     with:
       cicd_version: v5.16.1
     # Only the secrets the reusable workflow declares, never every secret of the caller.
