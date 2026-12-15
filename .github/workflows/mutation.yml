@@ -19,7 +19,8 @@ jobs:
     uses: mairie360/CICD/.github/workflows/mutation_cicd.yml@mair-1474-mutation-testing
     with:
       cicd_version: mair-1474-mutation-testing
-      stack: node
-      # jest's own coverage thresholds would fail a run that only executes the tests covering a mutant.
-      node_suites: '[{"name":"jest","testRunner":"jest","layer":"auto","config":{"jest":{"config":{"collectCoverage":false}}}}]'
-      node_ti_pattern: "integration"
+      stack: rust
+      shards: 2
+      rust_tu_args: "--lib"
+      # No tests/ directory: unit tests only.
+      rust_ti_args: ""
