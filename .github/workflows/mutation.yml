@@ -1,10 +1,10 @@
 name: Mutation testing
 
-# Weekly mutation run (Thursday, 03:00 UTC) and on demand. It gates nothing: `test-audit` reads
+# Weekly mutation run (one night a week, one or two repositories per night) and on demand. It gates nothing: `test-audit` reads
 # the `mutation-summary` artifact of the latest run.
 on:
   schedule:
-    - cron: "0 3 * * 4"
+    - cron: "0 20 * * 0"
   workflow_dispatch:
   # TEMPORARY-TRIGGER (removed before merge): runs the workflow from this branch.
   push:
