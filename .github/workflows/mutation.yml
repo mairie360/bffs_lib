@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   mutation:
-    uses: mairie360/CICD/.github/workflows/mutation_cicd.yml@mair-1474-mutation-testing
+    uses: mairie360/CICD/.github/workflows/mutation_cicd.yml@v6.2.0
     with:
-      cicd_version: mair-1474-mutation-testing
+      cicd_version: v6.2.0
       stack: rust
       shards: 2
       rust_tu_args: "--lib"
