@@ -6,9 +6,6 @@ on:
   schedule:
     - cron: "0 20 * * 0"
   workflow_dispatch:
-  # TEMPORARY-TRIGGER (removed before merge): runs the workflow from this branch.
-  push:
-    branches: [mair-1474-mutation-testing]
 
 permissions:
   contents: read

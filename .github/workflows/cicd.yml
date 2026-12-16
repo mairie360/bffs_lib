@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   CICD:
-    uses: mairie360/CICD/.github/workflows/back-lib-cicd.yml@v6.1.5
+    uses: mairie360/CICD/.github/workflows/back-lib-cicd.yml@v6.2.0
     with:
       cicd_version: v5.16.1
     # Only the secrets the reusable workflow declares, never every secret of the caller.
