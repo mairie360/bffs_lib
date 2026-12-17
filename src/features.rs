@@ -136,9 +136,12 @@ impl FeatureFlags {
     /// Removes from `value`, while `flag` is disabled, the fields the feature adds to an answer. Nothing changes
     /// while it is enabled.
     ///
-    /// Each pointer is a JSON pointer (RFC 6901, `~0` / `~1` escapes) naming a field; a `*` segment stands for every
-    /// element of an array (or every value of an object), e.g. `/items/*/reactions`. A pointer that matches nothing
-    /// is ignored, and the root (`""`) is never removed. The fields must be optional in the OpenAPI contract.
+    /// Each pointer is a JSON pointer (RFC 6901, `~0` / `~1` escapes); a `*` segment stands for every element of an
+    /// array (or every value of an object), e.g. `/items/*/reactions`. A pointer that ends on an object field removes
+    /// the field; one that ends on an array element removes the element (`/items/0`), or every element with `*`
+    /// (`/items/*` leaves `[]`). Indexes are read when the pointer is applied, so list pointers to the same array from
+    /// the highest index down. A pointer that matches nothing is ignored, and the root (`""`) is never removed. The
+    /// fields must be optional in the OpenAPI contract.
     pub fn strip_fields(&self, value: &mut Value, flag: &str, pointers: &[&str]) {
         if self.is_enabled(flag) {
             return;
@@ -186,6 +189,16 @@ fn remove_at(value: &mut Value, head: &str, rest: &[String]) {
             Value::Object(map) if head == "*" => map.clear(),
             Value::Object(map) => {
                 map.remove(head);
+            }
+            Value::Array(items) if head == "*" => items.clear(),
+            Value::Array(items) => {
+                if let Some(index) = head
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|index| *index < items.len())
+                {
+                    items.remove(index);
+                }
             }
             _ => {}
         }
@@ -462,6 +475,26 @@ mod tests {
         assert_eq!(value["items"][0]["reactions"], json!([]));
         assert!(value["items"][1].get("reactions").is_none());
         assert_eq!(value["byId"], json!({}));
+    }
+
+    #[test]
+    fn strips_array_elements() {
+        let flags = FeatureFlags::none();
+        let mut whole = json!({ "items": [1, 2], "nested": { "tags": ["a", "b", "c"] } });
+        flags.strip_fields(
+            &mut whole,
+            "reactions",
+            &[
+                "/items/*",
+                "/nested/tags/1",
+                "/nested/tags/9",
+                "/nested/tags/x",
+            ],
+        );
+        assert_eq!(
+            whole,
+            json!({ "items": [], "nested": { "tags": ["a", "c"] } })
+        );
     }
 
     #[test]
