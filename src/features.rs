@@ -95,10 +95,8 @@ impl FeatureFlags {
                 names.insert(entry.to_owned());
             } else {
                 let shown: String = entry.chars().take(LOGGED_ENTRY_MAX_CHARS).collect();
-                tracing::warn!(
-                    entry = %shown,
-                    "invalid feature flag ignored: expected a lowercase kebab-case feature name, never a ticket number"
-                );
+                // Expected: a lowercase kebab-case feature name, never a ticket number.
+                tracing::warn!(entry = %shown, "invalid feature flag ignored");
             }
         }
         Self { all: false, names }
@@ -150,9 +148,9 @@ impl FeatureFlags {
                 continue;
             };
             let segments: Vec<String> = path.split('/').map(unescape).collect();
-            if let Some((head, rest)) = segments.split_first() {
-                remove_at(value, head, rest);
-            }
+            // `split` yields at least one segment.
+            let (head, rest) = segments.split_at(1);
+            remove_at(value, &head[0], rest);
         }
     }
 }
