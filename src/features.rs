@@ -150,7 +150,9 @@ impl FeatureFlags {
                 continue;
             };
             let segments: Vec<String> = path.split('/').map(unescape).collect();
-            remove_at(value, &segments);
+            if let Some((head, rest)) = segments.split_first() {
+                remove_at(value, head, rest);
+            }
         }
     }
 }
@@ -179,42 +181,32 @@ fn unescape(segment: &str) -> String {
     segment.replace("~1", "/").replace("~0", "~")
 }
 
-fn remove_at(value: &mut Value, segments: &[String]) {
-    let Some((head, rest)) = segments.split_first() else {
-        return;
-    };
-    if rest.is_empty() {
+/// Removes the field `head` of `value` once `rest` is empty, else walks down to the children `head` names.
+fn remove_at(value: &mut Value, head: &str, rest: &[String]) {
+    let Some((next, rest)) = rest.split_first() else {
         match value {
             Value::Object(map) if head == "*" => map.clear(),
             Value::Object(map) => {
-                map.remove(head.as_str());
+                map.remove(head);
             }
             _ => {}
         }
         return;
-    }
-    match value {
-        Value::Array(items) if head == "*" => {
-            for item in items {
-                remove_at(item, rest);
-            }
-        }
-        Value::Object(map) if head == "*" => {
-            for item in map.values_mut() {
-                remove_at(item, rest);
-            }
-        }
-        Value::Array(items) => {
-            if let Some(item) = head.parse::<usize>().ok().and_then(|i| items.get_mut(i)) {
-                remove_at(item, rest);
-            }
-        }
-        Value::Object(map) => {
-            if let Some(item) = map.get_mut(head.as_str()) {
-                remove_at(item, rest);
-            }
-        }
-        _ => {}
+    };
+    let children: Vec<&mut Value> = match value {
+        Value::Array(items) if head == "*" => items.iter_mut().collect(),
+        Value::Object(map) if head == "*" => map.values_mut().collect(),
+        Value::Array(items) => head
+            .parse::<usize>()
+            .ok()
+            .and_then(|index| items.get_mut(index))
+            .into_iter()
+            .collect(),
+        Value::Object(map) => map.get_mut(head).into_iter().collect(),
+        _ => Vec::new(),
+    };
+    for child in children {
+        remove_at(child, next, rest);
     }
 }
 
@@ -285,7 +277,12 @@ where
             return Box::pin(ready(Ok(response.map_into_right_body())));
         }
         let service = Rc::clone(&self.service);
-        Box::pin(async move { Ok(service.call(req).await?.map_into_left_body()) })
+        Box::pin(async move {
+            service
+                .call(req)
+                .await
+                .map(ServiceResponse::map_into_left_body)
+        })
     }
 }
 
@@ -335,6 +332,42 @@ mod tests {
             assert!(flags.enabled_names().is_empty());
             assert_eq!(flags.to_string(), "");
         }
+    }
+
+    /// Collects the `entry` field of every event.
+    #[derive(Clone, Default)]
+    struct Entries(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl tracing::field::Visit for Entries {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn fmt::Debug) {
+            if field.name() == "entry" {
+                self.0.lock().unwrap().push(format!("{value:?}"));
+            }
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Entries {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            event.record(&mut self.clone());
+        }
+    }
+
+    #[test]
+    fn warns_about_each_invalid_entry_without_its_whole_value() {
+        use tracing_subscriber::layer::SubscriberExt;
+        let entries = Entries::default();
+        let subscriber = tracing_subscriber::registry().with(entries.clone());
+        let long = "X".repeat(200);
+        let flags = tracing::subscriber::with_default(subscriber, || {
+            FeatureFlags::parse(&format!("ok, mair-12 ,{long}"))
+        });
+        assert_eq!(flags.enabled_names(), vec!["ok".to_owned()]);
+        let logged = entries.0.lock().unwrap().clone();
+        assert_eq!(logged, vec!["mair-12".to_owned(), "X".repeat(64)]);
     }
 
     #[test]
@@ -405,6 +438,7 @@ mod tests {
                 "/missing/field",
                 "/items/9/reactions",
                 "/id/x",
+                "/id/x/y",
                 "",
                 "no-slash",
             ],
