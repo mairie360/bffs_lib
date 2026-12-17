@@ -29,7 +29,10 @@ cargo audit && cargo deny check advisories licenses   # CI `security_audit`, ign
 
 - `src/error_codes.rs`: `ErrorCode`, `code_for_status`, generic messages
 - `src/errors.rs`: `HttpError` (actix `ResponseError`: envelope, `Retry-After`, 5xx logged with the masked cause),
-  `not_found_handler`
+  `not_found_handler`, `not_found_response`
+- `src/features.rs` (MAIR-1462): `FeatureFlags` (`from_env`, `parse`, `all`, `none`, `is_enabled`, `allows_all`,
+  `enabled_names`, `strip_fields`; an extractor reading `web::Data<FeatureFlags>`), `RequireFeature` (gate answering
+  the JSON 404 of `not_found_response` while the flag is off), `is_valid_flag_name`
 - `src/describe_error.rs`: `mask_values`, `mask_message`, `describe_error`
 - `src/config.rs`: `base_url`, `assert_configured`
 - `src/auth.rs`: `bearer_token`, `authorization`, `unverified_subject`, `no_store` middleware, `parse_trust_proxy`
@@ -52,6 +55,12 @@ cargo audit && cargo deny check advisories licenses   # CI `security_audit`, ign
   `map_with_concurrency`). Cached answers are keyed by caller (`caller_key`).
 - The only accepted credential is `Authorization: Bearer <token>`; no cookie or custom-header fallback.
 - Upstream URLs are `<SERVICE>_URL` (+ `_PORT`), read per call; never a `localhost` default.
+- Feature flags follow the platform contract shared with `mairie360_api_lib` `features`, the fronts and the Helm
+  chart: `FEATURE_FLAGS`, read once at startup, comma-separated lowercase kebab-case names (never a ticket number,
+  `mair-<n>` is refused) or exactly `*`; unset or empty disables everything; an invalid entry is ignored with a
+  warning, never a panic. A disabled feature answers the 404 of an unknown route (wrap `RequireFeature` last, so it
+  runs before `require_session`) and its fields leave the answers (`strip_fields`; optional in the contract).
+  Change the contract with the other implementations, never alone.
 - A change to the envelope is a breaking change for the fronts: flag it with `!` in the commit.
 - English everywhere (see `../../CLAUDE.md`). CI/CD: `.github/workflows/cicd.yml` calls `mairie360/CICD`
   `back-lib-cicd.yml`; semantic-release tags and `cargo publish` releases on `main`.
