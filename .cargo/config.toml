@@ -7,3 +7,10 @@ lint_fix = "fmt --all"
 
 # Same check as the CI lint.
 check_code = "clippy --all-targets --all-features -- -D warnings"
+
+# Coverage gate of the CI (`unit_test` job of mairie360/CICD back-lib-cicd.yml, MAIR-1441): runs the tests once,
+# fails below 80 % of lines and writes `codecov.json`. Measured at 93 % when added.
+cov = "llvm-cov --workspace --fail-under-lines 80 --codecov --output-path codecov.json"
+
+# Same gate, local run without the Codecov file.
+cov_test = "llvm-cov --workspace --fail-under-lines 80"
