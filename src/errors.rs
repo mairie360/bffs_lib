@@ -183,13 +183,23 @@ impl ResponseError for HttpError {
     }
 }
 
-/// Answer of an unknown route: 404 `Route not found` in the envelope. Mount it as the app's `default_service`.
-pub async fn not_found_handler() -> HttpResponse {
+/// Message of the answer of an unknown route.
+pub const ROUTE_NOT_FOUND_MESSAGE: &str = "Route not found";
+
+/// The answer of an unknown route: 404 `Route not found` in the envelope. Also the answer of a route whose feature
+/// is disabled ([`crate::features::RequireFeature`]), so that both look the same.
+#[must_use]
+pub fn not_found_response() -> HttpResponse {
     HttpResponse::NotFound().json(build_error_response(
         ErrorCode::NotFound,
-        "Route not found",
+        ROUTE_NOT_FOUND_MESSAGE,
         Vec::new(),
     ))
+}
+
+/// Answer of an unknown route: 404 `Route not found` in the envelope. Mount it as the app's `default_service`.
+pub async fn not_found_handler() -> HttpResponse {
+    not_found_response()
 }
 
 /// Result of a BFF handler.

@@ -64,6 +64,33 @@ let core = as_caller("CORE_API", req.headers())?;
 let me: Me = call_upstream("CORE_API", CallOptions::declared(&[404]).with_retry(), || core.get("/api/v1/user/me/").send_json()).await?;
 ```
 
+## Feature flags
+
+`FEATURE_FLAGS` (read once at startup) lists the features enabled on the instance: comma-separated lowercase
+kebab-case names named after the feature (never a ticket number), or `*` for every feature. Unset or empty, every
+feature is disabled; an invalid entry is ignored with a warning. Deploiment sets `*` in dev and staging and the
+validated list in prod; the local and test stacks set `*`. Same contract as `mairie360_api_lib`'s `features`.
+
+```rust
+use mairie360_bffs_lib::features::{FeatureFlags, RequireFeature};
+
+let flags = FeatureFlags::from_env();                    // once, in main
+App::new()
+    .app_data(web::Data::new(flags.clone()))
+    .service(
+        web::scope("/reactions")
+            .wrap(from_fn(require_session))
+            .wrap(RequireFeature::new("message-reactions")), // last wrap = runs first: 404 `Route not found` while off
+    );
+
+// In a handler: drop the fields of a disabled feature (they must be optional in the contract).
+async fn message(flags: FeatureFlags) -> HttpResult<HttpResponse> {
+    let mut body = serde_json::json!({ "id": 1, "reactions": [] });
+    flags.strip_fields(&mut body, "message-reactions", &["/reactions", "/replies/*/reactions"]);
+    Ok(HttpResponse::Ok().json(body))
+}
+```
+
 ## Other modules
 
 - `validation`: `validation_error` (400 naming `body.<field>`...), `TextField` (the APIs' text rules),
